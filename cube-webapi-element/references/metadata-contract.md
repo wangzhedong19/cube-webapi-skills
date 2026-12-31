@@ -35,6 +35,25 @@ interface ApiEnvelope<T> {
 
 ## 3. 实体标准接口
 
+> ⚠️ **版本分界（实测 Cube 6.17.2026.1202，2026-12-31）**：6.17 起实体标准接口切到 **REST 风格 + `Meta`**；
+> 下面「旧版 Action 风格」在 6.17 上**不再可用**——调用旧动作返回 HTTP 200 + `{"code":500,"message":"要查看的数据[GetPage]不存在！"}`
+> （不是 404，很容易误判成业务 500）。
+>
+> | 动作 | ≤6.15（旧版） | 6.17 实测 |
+> |---|---|---|
+> | 元数据 | `.../GetPage`、`.../GetFields?kind=n` | **`GET /api/{area}/{controller}/Meta`** → `data:{ entity, setting, list, form, search, detail }`。`add` 组可能缺省或为空数组：新增/编辑共用 `form`（`addForm` 缺失回退 `form`，否则「新增」弹窗无字段） |
+> | 详情 | `.../Detail?id=` | **`GET /api/{area}/{controller}/{id}`** |
+> | 修改 | `PUT /api/{area}/{controller}`（主键在 body） | **`PUT /api/{area}/{controller}/{id}`**（body 仍带 `id` 与字段，主键字段如 `contractID` 也带上） |
+> | 删除 | `DELETE ...?id=` | **`DELETE /api/{area}/{controller}/{id}`** |
+> | 导出 | `.../ExportFile?format=csv` | **`GET .../Export?format=csv`**（`csv` 实测可用） |
+> | 新增 | `POST /api/{area}/{controller}` | 同；区别是响应 `data` 为**新建后的完整实体**（含自动生成的主键，如 `contractID`），可在保存后直接用新 ID 上传附件/发起动作 |
+> | 登录 | `POST /Auth/Login` | 不变（`data.access_token`） |
+>
+> `assets/core/api/useEntityResource.ts` 已内置契约探测：`loadSchema` 先试 `/Meta`，成功则后续 CRUD / 导出走 REST 分支；
+> 失败回落 `/GetPage` + 旧 Action 分支。业务页不用写两套。旧表见下（**仅 ≤6.15 适用**）。
+
+**旧版（≤6.15）实体标准接口：**
+
 | 动作 | 路由 | 动词 | 关键点 |
 |---|---|---|---|
 | 列表 | `/api/{area}/{controller}` | GET | 参数 `pageIndex` `pageSize` `Q` `sort` `desc` + 字段参数 |
@@ -48,7 +67,12 @@ interface ApiEnvelope<T> {
 | 图表 | `.../GetChartData` | GET | |
 | 导出 | `.../ExportFile?format=csv` | GET | 文件流，需带令牌 → 用 axios blob |
 
-## 4. GetPage —— 一次取齐 schema
+## 4. GetPage / Meta —— 一次取齐 schema
+
+> **Cube 6.17 起是 `GET /api/{area}/{controller}/Meta`**（返回 `data:{ entity, setting, list, form, search, detail }`；
+> 元数据字段结构同 `DataField`，`name` 值是 PascalCase 原值、外层键为 camelCase，如 `displayName` / `typeName`；
+> `setting` 新增 `requiredPermissions` 等键）。`form` 同时用于新增与编辑（`add` 键可能不存在）；
+> `detail` 组在 6.17 与 `form` 等长（如 83 个字段）。以下为旧版 `GetPage` 说明，字段语义两者一致：
 
 ```jsonc
 {

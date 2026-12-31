@@ -103,6 +103,10 @@ GET /api/{area}/{controller}/GetPage
   → { setting, list[], addForm[], editForm[], detail[], search[] }
 ```
 
+> **Cube 6.17 起**：元数据端点为 **`GET /api/{area}/{controller}/Meta`** → `{ entity, setting, list, form, search, detail }`
+>（`add` 组常缺省/为空数组，新增与编辑共用 `form`；详情/修改/删除改走 `/{id}`、导出 `/Export`；旧 `GetPage`/`GetFields`/`Detail?id=` 在 6.17 返回 HTTP 200 + `code:500 要查看的数据[xxx]不存在！`）。
+> 字段渲染模型不变（E2-A/E2-B/E2-C 全部照旧）；版本对照与探测实现见 `references/metadata-contract.md` §3、§4。
+
 两条不可违反的映射规则：
 
 - **E2-A 列表显名**：`xxxID` 列必须显示映射后的名称（`StatusID=1 → 启用`），**绝不显示原始 ID 数字**。
@@ -433,6 +437,8 @@ await auth.logout()                    // 清令牌 + 清租户 + 清菜单缓�
 ```vue
 <ListPage area="Admin" controller="User" title="用户管理" />
 ```
+
+> 6.17 上 `loadSchema` 实际调的是 `/{area}/{controller}/Meta`；`useEntityResource` 已在运行时探测契约（`/Meta` ↔ `/GetPage`、`/{id}` ↔ `Detail?id=` 等），组件层无感，业务页不用分版本写两套。
 
 ### 5.4 字段渲染
 

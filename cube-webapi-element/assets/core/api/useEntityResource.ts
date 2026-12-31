@@ -143,17 +143,48 @@ export function useEntityResource(options: EntityResourceOptions) {
   const canEdit = computed(() => !isReadOnly.value);
   const canDelete = computed(() => !isReadOnly.value);
 
+  /**
+   * 元数据契约探测结果（loadSchema 时写入）：
+   *   · true  → Cube 6.17+：`/Meta` + REST 路由（详情/修改/删除 `GET|PUT|DELETE /{id}`、导出 `/Export`）
+   *   · false → 旧版本：`/GetPage` + Action 路由（`Detail?id=`、`PUT base`、`DELETE ?id=`、`ExportFile`）
+   */
+  const useMetaContract = ref(false);
+
   /* ------------------------------ 加载 ------------------------------ */
 
   async function loadSchema(force = false): Promise<PageSchema> {
     if (schemaReady.value && !force) return schema.value;
-    const res = await getApi<PageSchema>(`${base.value}/GetPage`);
-    const data = res?.data ?? {};
+    // 元数据动作名随 Cube 版本不同（实测 Cube 6.17.2026.1202）：
+    //   · 6.17+：`GET /api/{area}/{ctrl}/Meta` → { entity, setting, list, form, add?, detail, search }；
+    //            新增/编辑共用 `form`（`add` 组常缺省或为空数组，此时新增表单沿用 `form`）
+    //   · ≤6.15：`GET .../GetPage` → { setting, list, addForm, editForm, detail, search }
+    // 6.17 上调旧动作（GetPage / GetFields / Detail?id=）会返回 HTTP 200 + code:500
+    //「要查看的数据[GetPage]不存在！」——不是 404，别误判成业务错误。
+    let data: any = null;
+    try {
+      const res = await getApi<any>(`${base.value}/Meta`);
+      const d: any = res?.data;
+      // 空壳（各视图均无字段）不采用，按无 Meta 处理并回落旧端点
+      const hasFields = !!(d && ((d.list && d.list.length) || (d.form && d.form.length) || (d.addForm && d.addForm.length) || (d.detail && d.detail.length) || (d.search && d.search.length)));
+      if (hasFields) {
+        data = d;
+        useMetaContract.value = true;
+      }
+    } catch {
+      data = null;
+    }
+    if (!data) {
+      useMetaContract.value = false;
+      const res = await getApi<any>(`${base.value}/GetPage`);
+      data = res?.data ?? {};
+    }
+    const addRaw = ((data.add as DataField[]) ?? (data.addForm as DataField[]) ?? []);
+    const formRaw = ((data.form as DataField[]) ?? (data.editForm as DataField[]) ?? []);
     schema.value = {
       setting: (data.setting as PageSetting) ?? {},
       list: (data.list as DataField[]) ?? [],
-      addForm: (data.addForm as DataField[]) ?? [],
-      editForm: (data.editForm as DataField[]) ?? [],
+      addForm: addRaw.length ? addRaw : formRaw,
+      editForm: formRaw,
       detail: (data.detail as DataField[]) ?? [],
       search: (data.search as DataField[]) ?? [],
     };
@@ -306,8 +337,11 @@ export function useEntityResource(options: EntityResourceOptions) {
   /* ------------------------------ CRUD ------------------------------ */
 
   async function fetchOne(id: string | number): Promise<Record<string, any>> {
-    // 详情是 Detail?id=。写成 /{id} 会 404，编辑弹窗每次打开都报错。
-    const res = await getApi<Record<string, any>>(`${base.value}/Detail`, { id });
+    // Cube 6.17+：详情走 REST `/{id}`；旧版本：`Detail?id=`（6.17 上用 Detail 会 code:500。
+    // 写成 `/{id}` 在旧版本会 404，所以必须按 loadSchema 探测到的契约分支）。
+    const res = useMetaContract.value
+      ? await getApi<Record<string, any>>(`${base.value}/${encodeURIComponent(String(id))}`)
+      : await getApi<Record<string, any>>(`${base.value}/Detail`, { id });
     return normalizeRow(res.data ?? {});
   }
 
@@ -318,12 +352,21 @@ export function useEntityResource(options: EntityResourceOptions) {
   async function update(model: Record<string, any>): Promise<void> {
     const payload = pickPayload(editFields.value, model);
     if (model.id !== undefined) payload.id = model.id;
-    await putApi(base.value, payload);
+    if (useMetaContract.value) {
+      // Cube 6.17+：修改走 `PUT /{id}`（body 仍带 id）
+      await putApi(`${base.value}/${encodeURIComponent(String(model.id ?? ''))}`, payload);
+    } else {
+      await putApi(base.value, payload);
+    }
   }
 
-  /** 删除：id 在 query，不在 URL path（写进 path 会 405） */
+  /** 删除：6.17+ 走 `DELETE /{id}`；旧版本 id 在 query（写进 path 会 405） */
   async function remove(id: string | number): Promise<void> {
-    await deleteApi(base.value, { id });
+    if (useMetaContract.value) {
+      await deleteApi(`${base.value}/${encodeURIComponent(String(id))}`);
+    } else {
+      await deleteApi(base.value, { id });
+    }
   }
 
   async function removeMany(ids: (string | number)[]): Promise<void> {
@@ -333,7 +376,9 @@ export function useEntityResource(options: EntityResourceOptions) {
   /** 导出：走 axios（带令牌头），成功后触发浏览器下载 */
   async function exportFile(format: 'csv' | 'xlsx' = 'csv', extra: LoadParams = {}): Promise<void> {
     const params = { ...buildQuery(extra, true), format };
-    const resp = await http.get(`${base.value}/ExportFile`, { params, responseType: 'blob' });
+    // Cube 6.17+ 导出端点为 `/Export`；旧版本为 `/ExportFile`
+    const endpoint = useMetaContract.value ? `${base.value}/Export` : `${base.value}/ExportFile`;
+    const resp = await http.get(endpoint, { params, responseType: 'blob' });
     const blob = new Blob([resp.data as BlobPart]);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

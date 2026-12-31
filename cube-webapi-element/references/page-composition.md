@@ -86,6 +86,14 @@ export const SPECIAL_VIEWS: Record<string, () => Promise<any>> = {
 - **注册表最小化**：实体族绝不进注册表——登记会把 GetPage 驱动的通用页锁死成错误形态（专属视图没有 CRUD schema，反而丢功能）。默认**只登记** Config 五件套 + Db + File。
 - **命名陷阱**：`MailConfig` / `SmsConfig` / `OAuthConfig` 名字带 Config，却是**实体控制器**（返回 GetPage，走通用页），不要凭名字想当然登记成 ConfigView。
 
+**业务定制页（实体控制器确实需要专属界面时，也可以进注册表）**（2026-12 实测）：
+
+- 触发场景：主从表单据编辑、流程审批动作（提交 / 撤回 / 作废 / 反馈）、多页签（全部 / 分类 / 待我审批）、弹窗选项目带多行明细、表单内附件随单上传——通用 `ListPage + FormDialog` 装不下。
+- 落法：`views/special/XxxView.vue` + 在 `config/special.ts` 登记 `'/Area/Controller'`。**数据层仍复用 `useEntityResource`**（schema / CRUD / 分页 / 搜索 / lookups 全部沿用），只把自定义表单与动作写在专属视图里；不要另起一套 HTTP 层（纯动作接口如审批 `/Flow/FlowApi/Approve` 直接用 `http.post` 即可）。
+- 主表 + 明细：主表字段自写 `el-form`，明细用 `el-table` 行内编辑，保存走自定义聚合 Action（事务里主表 + 明细一起落库，如 `POST .../AddWithDetails`）。明细行里按项目带出的只读统计（项目总额 / 毛利率 / 支出统计等）由后端随创建接口一并返回（旧 ProjectJsonList 口径）；编辑草稿回显时按 id 再取一次最新统计，避免旧值过期。
+- 详情抽屉可继续用 `DetailCellValue` + `resolveCell`：展示字段从 `resource.editFields` 按 `category` 分组（`groupByCategory`），与通用页观感一致。
+- 登记前先问：能否用「薄页面」`ListPage` 解决？只有确实需要自定义表单/动作时才登记，避免普通实体被锁进专属页（丢掉通用 CRUD 能力）。
+
 File 版本敏感警示：`FileController.Index` 在部分版本区间（如 6.15.2026.901 所处的 8edda30~18b08e3 提交区间）返回 `Json(0,"ok")` 空壳，端点存在但丢文件列表；升级后行为可能改变。登记决策**随框架版本重估**，详见 tdesign 技能 `references/troubleshooting.md` G1 组同名条目与 `references/cube-page-catalog.md` §4.4/§六（含离线反射配方全文）。
 
 ## 3. ListPage 接口

@@ -65,6 +65,9 @@ proxy: {
 - 写 `127.0.0.1`，不要写 `localhost`（Node 18+ 可能解析成 IPv6）。
 - **不要**写 `'/Admin'`：会把前端页面路由 `/Admin/User` 也转发到后端，刷新变 404。
 - 判断是否命中：打开 DevTools → Network，看该请求的 `Content-Type`。是 `text/html` 就是没代理上。
+- **元数据 200 但 code 500**：若 Network 里 `.../GetPage`（或 `GetFields`/`Detail?id=`）返回 `{"code":500,"message":"要查看的数据[GetPage]不存在！"}`，
+  说明后端是 **Cube 6.17+**（元数据动作改叫 `/Meta`，CRUD 改 REST `/{id}`）。`useEntityResource` 已做运行时探测；
+  自己写请求的地方不要硬编码 `GetPage`。契约对照见 `metadata-contract.md` §3。
 
 ## G3 生产环境登录 404
 
@@ -78,16 +81,23 @@ proxy: {
 - 常见错误：某个页面自己写了 `localStorage.getItem('token')`——违反 E3，删掉。
 - 拦截器把 401 一律跳登录；登录接口本身返回 401（密码错）时**不能**再跳转（`isAuthEndpoint` 已排除）。
 
-## G5 405
+## G5 405（PUT / DELETE 路由风格）
 
-```
-✅ PUT    /api/Lab/LabAsset            body 含 id
-✅ DELETE /api/Lab/LabAsset?id=123
-❌ PUT    /api/Lab/LabAsset/123
-❌ DELETE /api/Lab/LabAsset/123
+**先看 Cube 版本（实测 Cube 6.17.2026.1202）—— 6.17 起改成 REST 风格，与 ≤6.15 正好相反：**
+
+```text
+≤6.15：✅ PUT    /api/Lab/LabAsset            body 含 id
+        ✅ DELETE /api/Lab/LabAsset?id=123
+        ❌ PUT    /api/Lab/LabAsset/123
+        ❌ DELETE /api/Lab/LabAsset/123
+
+6.17+：✅ PUT    /api/Lab/LabAsset/123        body 含 id（仍带主键字段）
+        ✅ DELETE /api/Lab/LabAsset/123
+        ❌ PUT    /api/Lab/LabAsset            （旧写法，6.17 不再可用）
+        ❌ DELETE /api/Lab/LabAsset?id=123
 ```
 
-`useEntityResource.update/remove` 已按正确契约实现；自写调用时照抄。
+`useEntityResource` 已在 `loadSchema` 时探测契约（`/Meta` ↔ `/GetPage`）并按结果选 PUT/DELETE 路径；自写调用时先确认后端版本，照对应一段抄。
 
 ## G6 列表显示原始 ID
 
@@ -192,7 +202,8 @@ required = !key && !readonly && !boolean && (f.required === true || f.nullable !
 
 ## G15 导出拿到 HTML
 
-`ExportFile` 需要令牌。用 `resource.exportFile()`（axios `responseType: 'blob'`）。
+导出接口需要令牌：**Cube 6.17 为 `GET /api/{area}/{ctrl}/Export?format=csv`**（≤6.15 为 `/ExportFile`）。
+用 `resource.exportFile()`（内部按探测到的契约选端点 + axios `responseType: 'blob'`）。
 `window.open(url)` 只会发一个无头 GET，被 401 后重定向到登录页 HTML。
 
 ## G16 子路径部署白屏

@@ -589,6 +589,11 @@ return Json(0, "ok", data);                      // ControllerBaseX.Json 助手
 
 ## 五、字段元数据接口（前端动态界面核心）
 
+> ⚠️ **Cube 6.17 起（实测 6.17.2026.1202）：`GetFields` / `GetPage` 已移除**，改由 **`GET /api/{area}/{ctrl}/Meta`** 一次返回
+> `{ entity, setting, list, form, search, detail }`（`add` 组可能缺省或为空数组，新增/编辑共用 `form`）。
+> 旧动作实测返回 **HTTP 200** + `{"code":500,"message":"要查看的数据[GetPage]不存在！"}`（不是 404，容易误判成业务 500）。
+> 新版契约对照见 §14.3.1；本节下方表格为 ≤6.15 旧版本行为。
+
 前端无需硬编码表格/表单，调用以下接口按 `kind` 取字段定义：
 
 | kind | 含义 |
@@ -1487,6 +1492,10 @@ GET /api/School/Student/ExportFile?format=xml
 14. ★ **项目 `<Nullable>enable</Nullable>` 时，实体 `String` 属性在模型绑定期被隐式 `[Required]`**（NRT 隐式必填，2026-09-19 实测）：WebApi 插入报 `The XX field is required`（fieldErrors），报错发生在**实体 `Valid` 之前**——改 `Valid`/拦截器 `AllowEmpty` 全部无效。诊断特征：请求体**没提供**的字符串字段全报必填、**提供了**的不报，与 XCode `DataObjectField` 可空性无关。修复：`services.AddControllers(o => o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true)`；审计字段（CreateUser/CreateIP 等）自动填充用「`Valid(DataMethod)` 前置 `IEntity` 索引器预填助手」，前端表单渲染与提交载荷同步剔除这 8 个系统字段。
 15. ★ **`POST /Auth/Refresh` 契约**：请求体**必须带 `userName`**（缺则 `FindByName(null)` → NRE 500）；响应 `data` 键为 `token/refreshToken/expireIn`（**`new { Token }` 经 camelCase 序列化成全小写 `token`**，不是 `accessToken`；登录响应反而是 snake_case `access_token`）——前端刷新逻辑必须三向兜底，否则「刷新 200 但被判失败 → 整页弹回登录页」。
 
+16. ★ **权限 / 菜单改动 10 分钟内不生效（用户权限缓存）**：Cube 对已登录用户缓存权限项（`RefreshUserPeriod`，默认 600 秒）。给角色新授权限/菜单后，同一登录态仍 403——验收授权要**重新登录或重启服务**；授权 SQL 本身可幂等重跑，别急着怀疑脚本没执行。排查口诀：先换登录态再判 403。
+17. **业务页下拉别直连系统管理控制器**：普通角色调 `/api/Admin/Department`（挂系统管理菜单）会 403（有的前端还会跳错页）。做法：后端加**隐藏菜单控制器**（`[Menu(0, false)]` + `ControllerBaseX` + Action 标 `[EntityAuthorize]`）返回下拉选项（登录即可读，不要求管理菜单权限），如 `/api/Platform/Department/Options`、`/api/Platform/Staff/Options?key=&staffId=&limit=`、`/api/Platform/DataItem/Options?categoryId=`、`/api/Platform/DataItem/Categories`；前端业务页只调这些 Options 接口。
+18. **站内通知的可用姿势**：不要直接调旧式 `NotificationSend/Send`（实测恒 403）。业务发送走 `NotificationService.Publish(...)`（注意同一 **BizId 有幂等窗口**——按事件唯一，重试别换 BizId 否则重复通知），或自建桥接 Controller 包一层。前端取通知 `GET /Notify/List` 需带 `retrieveTotalCount=true` 才回正常总数/分页；`/Notify/*` 属根族（不带 `/api`）。
+
 > 更多索引：路由前缀/区域缺失（新 Area 须标 `[XxxArea]`）、Swagger 双重 `IsDevelopment()`、实体列名撞 SQL 保留字（Order/Group/User…）、启动并发写锁致 Menu.Permission 回填失败、`FindAll` order 用真实数据库列名、字段默认值勿用 SQLite 非法 `DefaultValue`、swagger/`GetFields` 匿名访问边界 → **`references/troubleshooting.md`**。
 >
 > **数据层症状**（改了不落库、查询慢、批量插入拿不到 ID、分表查不到、缓存不刷新、`tinyint(1)` 读出 1）→ **`references/xcode-datalayer.md`**（§十九 落库行为速查 + §二十 红线清单）。
@@ -1518,6 +1527,9 @@ GET /api/School/Student/ExportFile?format=xml
 - **Int64 序列化为字符串**（大整数 id 防前端精度丢失）。
 
 ### 14.3 标准 CRUD 路由（EntityController<T>）
+
+> ⚠️ **Cube 6.17.2026.1202 实测：标准 CRUD 改为 REST 风格 + `Meta`**（见 §14.3.1）；下表为 ≤6.15 的 Action 风格。两套不要混用，升级后以真实 HTTP 探测为准。
+
 | 操作 | 路由 | 注意 |
 |---|---|---|
 | 列表 | `GET /api/{area}/{ctrl}?pageIndex=&pageSize=` | `data` 数组 + 独立 `page` |
@@ -1531,6 +1543,24 @@ GET /api/School/Student/ExportFile?format=xml
 - `UploadFile`：`POST /api/{area}/{ctrl}/UploadFile`，`multipart/form-data` 字段 `file` → `data:{attId, filePath:"/cube/image?id=xxx.png", contentType}`；`filePath` 相对路径（前端 `src` 直接用；Vite 须代理 `/cube`）；**子类勿定义同名动作**（§十二 6）。
 - `ChangePassword`：`POST /api/{area}/User/ChangePassword`，`{id, oldPassword, newPassword, newPassword2}`；同旧密码报「修改密码不能与原密码一致」。
 - **WebApi 无 MVC 专属接口**：`MyProfile`(500)、`SysSetting`/`CubeSetting`/`UserCenter/*`(404)。个人中心/改密方案 = 复用 Admin/User 标准 CRUD：`GET /api/Admin/User?key={name}` 定位 → `Detail?id=` 取全 → `PUT /api/Admin/User` 保存（**必须带回 `roleId/departmentId/enable/online` 原值**，否则校验失败或把账号改禁用）→ 头像走 UploadFile 回填 `avatar`。
+
+#### 14.3.1 Cube 6.17 契约变化（实测 6.17.2026.1202 / .NET 10，2026-12-31）
+
+| 操作 | ≤6.15（旧） | 6.17 实测 |
+|---|---|---|
+| 元数据 | `GetFields?kind=n` / `GetPage` | **`GET /api/{area}/{ctrl}/Meta`**（**需登录**，无令牌 401）。`data` 键：`entity, setting, list, form, search, detail`；**无 `add` 键**（实测 Contract：list 81 / form 83 / search 6 / detail 83），新增与编辑共用 `form`。字段键为 camelCase（`name`/`displayName`/`typeName`/`primaryKey`/`required`），`name` 值是 PascalCase 原名（如 `ContractID`）；`setting` 含 `enableAdd`/`isReadOnly`/`enableSelect`/`requiredPermissions` 等 |
+| 详情 | `GET .../Detail?id=` | **`GET /api/{area}/{ctrl}/{id}`** → `data` 为实体对象 |
+| 新增 | `POST /api/{area}/{ctrl}` | 同左；区别是响应 `data` 为**新建后的完整实体**（含自动生成主键，如 `contractID`） |
+| 修改 | `PUT /api/{area}/{ctrl}`（body 带 `id`） | **`PUT /api/{area}/{ctrl}/{id}`**（body 仍带 `id` 与主键字段）；整实体绑定规则不变（§十二 4） |
+| 删除 | `DELETE ...?id=` | **`DELETE /api/{area}/{ctrl}/{id}`** |
+| 导出 | `.../ExportFile?format=csv` | **`GET .../Export?format=csv`**（实测返回 CSV 文本） |
+| 登录 | `POST /Auth/Login` → `data.access_token` | 不变 |
+
+**旧端点失效的特征响应**：在 6.17 上调 `GetPage` / `GetFields` / `Detail?id=`，不是 404，而是
+**HTTP 200** + `{"code":500,"message":"要查看的数据[GetPage]不存在！","traceId":"..."}`。
+排查提示：看到「要查看的数据[xxx]不存在！」先怀疑**调了旧版本端点**，不是业务报错。
+
+前端（element 技能）已在 `useEntityResource` 做运行时契约探测（先试 `/Meta`，成功走 REST 分支，失败回落 `GetPage` 旧分支），业务页无需分版本写两套 → 详见 `cube-webapi-element/references/metadata-contract.md` §3。
 
 ### 14.4 匿名门户（PortalController 模式）
 `PortalController : ControllerBaseX`（**不继承 EntityController**，规避鉴权）：列表接口返回 `{items,totalCount,pageIndex,pageSize,pageCount}`（**`data` 是对象不是数组**，与实体列表格式不同，前端须分支）；`Detail?id=` 等。全部 `[AllowAnonymous]` 且必须标在 **Action 方法**上（§十二 1）。
