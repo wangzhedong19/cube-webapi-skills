@@ -88,9 +88,10 @@ export const SPECIAL_VIEWS: Record<string, () => Promise<any>> = {
 
 **业务定制页（实体控制器确实需要专属界面时，也可以进注册表）**（2026-12 实测）：
 
-- 触发场景：主从表单据编辑、流程审批动作（提交 / 撤回 / 作废 / 反馈）、多页签（全部 / 分类 / 待我审批）、弹窗选项目带多行明细、表单内附件随单上传——通用 `ListPage + FormDialog` 装不下。
-- 落法：`views/special/XxxView.vue` + 在 `config/special.ts` 登记 `'/Area/Controller'`。**数据层仍复用 `useEntityResource`**（schema / CRUD / 分页 / 搜索 / lookups 全部沿用），只把自定义表单与动作写在专属视图里；不要另起一套 HTTP 层（纯动作接口如审批 `/Flow/FlowApi/Approve` 直接用 `http.post` 即可）。
-- 主表 + 明细：主表字段自写 `el-form`，明细用 `el-table` 行内编辑，保存走自定义聚合 Action（事务里主表 + 明细一起落库，如 `POST .../AddWithDetails`）。明细行里按项目带出的只读统计（项目总额 / 毛利率 / 支出统计等）由后端随创建接口一并返回（旧 ProjectJsonList 口径）；编辑草稿回显时按 id 再取一次最新统计，避免旧值过期。
+- 触发场景：主从表（单据 + 明细行）编辑、单据动作按钮（提交 / 撤回 / 作废 / 审批，由后端动作接口驱动状态机）、多状态页签（全部 / 草稿 / 待我处理）、弹窗选择关联单据并带出多行明细、表单内附件随单上传——通用 `ListPage + FormDialog` 装不下。
+- 落法：`views/special/XxxView.vue` + 在 `config/special.ts` 登记 `'/Area/Controller'`。**数据层仍复用 `useEntityResource`**（schema / CRUD / 分页 / 搜索 / lookups 全部沿用），只把自定义表单与动作写在专属视图里；不要另起一套 HTTP 层（纯动作接口如 `POST /api/{Area}/{Ctrl}/Submit` 直接用 `http.post` 即可）。
+- 主表 + 明细：主表字段自写 `el-form`，明细用 `el-table` 行内编辑，保存走自定义聚合 Action（事务里主表 + 明细一起落库）。明细行里由关联单据带出的只读派生值由后端随创建/回显接口一并返回；编辑草稿回显时按 id 再取一次最新值，避免旧值过期。
+- 附件随单：新增时先在表单内暂存待传文件，保存成功拿到后端返回的新主键后再上传；编辑时按单据定位已有附件，允许增删。
 - 详情抽屉可继续用 `DetailCellValue` + `resolveCell`：展示字段从 `resource.editFields` 按 `category` 分组（`groupByCategory`），与通用页观感一致。
 - 登记前先问：能否用「薄页面」`ListPage` 解决？只有确实需要自定义表单/动作时才登记，避免普通实体被锁进专属页（丢掉通用 CRUD 能力）。
 

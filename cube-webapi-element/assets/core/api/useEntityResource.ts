@@ -136,7 +136,7 @@ export function useEntityResource(options: EntityResourceOptions) {
 
   const lookups = computed<LookupMap>(() => ({ ...selfLookups.value, ...foreignLookups.value }));
 
-  /* ------------------------------ 权限（以 GetPage.setting 为准） ------------------------------ */
+  /* ------------------------------ 权限（以元数据 setting 为准：/Meta 或 GetPage） ------------------------------ */
 
   const isReadOnly = computed(() => setting.value.isReadOnly === true);
   const canAdd = computed(() => !isReadOnly.value && setting.value.enableAdd !== false);

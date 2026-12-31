@@ -1,6 +1,6 @@
 ---
 name: cube-webapi-backend
-description: 使用 NewLife.Cube（魔方）第三代 WebApi 快速开放框架开发前后端分离的后台 REST API 时使用。适用场景：基于 EntityController/ReadOnlyEntityController/EntityTreeApiController/ControllerBaseX 暴露 /api 标准 CRUD 接口；用 GetFields/GetPage 字段元数据驱动动态列表/表单；配置 AddCube/UseCube 启动、数据层预热（EntityFactory.InitAll/InitConnection）、登录与 JWT（Auth/Login、Bearer/X-Token）；设计自定义权限体系（PermissionFlags 权限位、Menu 菜单、EntityAuthorize 鉴权、401/403）；实现数据范围权限（Role.DataScopes、IDataScope/DataScopeInterceptor、DataPermission 表达式、IFieldScope 脱敏）；多租户隔离、自定义业务权限（审批/下发指令等）、导出。触发词：魔方 WebApi、NewLife.Cube、Cube API、EntityController、GetFields、元数据驱动接口、权限位、数据权限、前后端分离后台、数据库预热、InitConnection。挂链开号场景触发词：给业务人员开登录账号、魔方建 User、初始密码、首登强制改密、批量补开账号。不适用于 MVC 服务器渲染后台（用 cube-mvc-backend）与前端页面生成（用 cube-webapi-tdesign）。触发词：生成部署包、生产部署包、发布部署包、上线部署、Linux+Nginx+systemd 反向代理、SQLite 部署、dotnet publish 跨平台、appsettings.Production、Nginx 反向代理模板、冒烟验证、新增实体验收、枚举 LOV 值集（SetLov）、外键映射字段、实体验收核查、魔方定时作业（CronJob/CubeJobBase，周期任务替代启动钩子）。XCode 数据层排障触发词：更新不落库、脏数据、索引器赋值、三级/实体缓存不刷新、批量无自增 ID、PageParameter 分页、分表查不到、读写分离、tinyint(1)。
+description: 使用 NewLife.Cube（魔方）第三代 WebApi 快速开放框架开发前后端分离的后台 REST API 时使用。适用场景：基于 EntityController/ReadOnlyEntityController/EntityTreeApiController/ControllerBaseX 暴露 /api 标准 CRUD 接口；用 GetFields/GetPage（6.17+ 改 /Meta）字段元数据驱动动态列表/表单；配置 AddCube/UseCube 启动、数据层预热（EntityFactory.InitAll/InitConnection）、登录与 JWT（Auth/Login、Bearer/X-Token）；设计自定义权限体系（PermissionFlags 权限位、Menu 菜单、EntityAuthorize 鉴权、401/403）；实现数据范围权限（Role.DataScopes、IDataScope/DataScopeInterceptor、DataPermission 表达式、IFieldScope 脱敏）；多租户隔离、自定义业务权限（审批/下发指令等）、导出。触发词：魔方 WebApi、NewLife.Cube、Cube API、EntityController、GetFields、元数据驱动接口、权限位、数据权限、前后端分离后台、数据库预热、InitConnection。挂链开号场景触发词：给业务人员开登录账号、魔方建 User、初始密码、首登强制改密、批量补开账号。不适用于 MVC 服务器渲染后台（用 cube-mvc-backend）与前端页面生成（用 cube-webapi-tdesign）。触发词：生成部署包、生产部署包、发布部署包、上线部署、Linux+Nginx+systemd 反向代理、SQLite 部署、dotnet publish 跨平台、appsettings.Production、Nginx 反向代理模板、冒烟验证、新增实体验收、枚举 LOV 值集（SetLov）、外键映射字段、实体验收核查、魔方定时作业（CronJob/CubeJobBase，周期任务替代启动钩子）。XCode 数据层排障触发词：更新不落库、脏数据、索引器赋值、三级/实体缓存不刷新、批量无自增 ID、PageParameter 分页、分表查不到、读写分离、tinyint(1)。
 agent_created: true
 argument-hint: 说明要做什么：新建 Area 并生成实体 CRUD API、控制器基类选型（CRUD/只读/树形/自定义）、定制字段元数据（GetFields/GetPage）、添加鉴权 Action 与自定义权限位、接入登录与 JWT、配置多租户与数据范围权限，还是排查 401/403/FieldErrors/路由 404 问题。
 ---
@@ -12,7 +12,8 @@ argument-hint: 说明要做什么：新建 Area 并生成实体 CRUD API、控�
 > 路由约定、标准响应模型、字段元数据接口、鉴权与 JWT、只读/配置控制器、多租户数据权限。
 
 第三代魔方（NewLife.Cube）的后台/实体控制器统一以 `/api` 为前缀暴露标准 REST 接口，
-前端通过 **字段元数据接口（GetFields / GetPage）** 驱动动态界面，无需硬编码表单与表格。
+前端通过 **字段元数据接口** 驱动动态界面，无需硬编码表单与表格。元数据端点随 Cube 版本不同：
+**≤6.15 为 `GetFields` / `GetPage`，6.17+ 为 `/Meta`**（详情/修改/删除/导出也相应改为 REST 风格），详见 §14.3.1；两套契约不要混用，以实际 HTTP 探测为准。
 
 **资源导航（本文件只载入流程与契约；细节按需读取）**：
 
@@ -389,6 +390,9 @@ app.UseManagerProvider();
 | 图表 | `GET  /api/{area}/{controller}/GetChartData` | 图表数据 |
 | 导出 | `GET  /api/{area}/{controller}/ExportFile?format=excel` | excel/csv/json/xml |
 
+> ⚠️ **版本分界**：上表为 **≤6.15** 的实体控制器路由。**Cube 6.17+ 改版**：详情 / 修改 / 删除为 `GET|PUT|DELETE /api/{area}/{controller}/{id}`，
+> 导出为 `/Export`，元数据为 `/Meta`（`GetFields` / `GetPage` 移除）。两套契约不要混用，实测对照见 §14.3.1。
+
 > 认证类服务控制器（`Auth`/`Cube`/`Sso`）自带 `[Route]` **不带 `/api` 前缀**（如 `/Auth/Login`）。
 > 自定义 Action 不要手动再加 `/api`，基类已统一处理。
 
@@ -438,7 +442,7 @@ ControllerBaseX                                    根基类：路由前缀 / �
 ### 3.3 ReadOnlyEntityController<TEntity>（只读 / 字典 / 统计）
 
 - 仅暴露**读**与**导出**接口；构造时 `PageSetting.IsReadOnly = true`，**不生成 Insert / Update / Delete**。
-- 内置 Action：`Index()`（GET，Detail 权限）、`Detail(id)`（GET，Detail）、`GetPage()`（匿名）、`GetFields(kind)`（匿名）、`GetChartData()`（Detail）、`ExportFile(format)`（Detail）。
+- 内置 Action（≤6.15 命名）：`Index()`（GET，Detail 权限）、`Detail(id)`（GET，Detail）、`GetPage()`（匿名）、`GetFields(kind)`（匿名）、`GetChartData()`（Detail）、`ExportFile(format)`（Detail）。**6.17+ 的对应变化**：详情/修改/删除走 `/{id}`、元数据为 `/Meta`（需登录）、导出为 `/Export`，见 §14.3.1。
 - 继承的实体辅助方法：`Search(Pager)` / `SearchData(Pager)` / `FindData(key)` / `ExportData(max)` / `Valid(entity,type,post)` / `OnGetFields(kind,...)`。
 - **适用场景**：
   - 字典表 / 配置类只读数据（如行政区划、枚举映射）；
@@ -592,9 +596,9 @@ return Json(0, "ok", data);                      // ControllerBaseX.Json 助手
 > ⚠️ **Cube 6.17 起（实测 6.17.2026.1202）：`GetFields` / `GetPage` 已移除**，改由 **`GET /api/{area}/{ctrl}/Meta`** 一次返回
 > `{ entity, setting, list, form, search, detail }`（`add` 组可能缺省或为空数组，新增/编辑共用 `form`）。
 > 旧动作实测返回 **HTTP 200** + `{"code":500,"message":"要查看的数据[GetPage]不存在！"}`（不是 404，容易误判成业务 500）。
-> 新版契约对照见 §14.3.1；本节下方表格为 ≤6.15 旧版本行为。
+> 新版契约对照见 §14.3.1；本节下方表格、kind 与示例均为 ≤6.15 旧版本行为（6.17 的 `/Meta` 用 `list/form/search/detail` 分组取代 `kind`，且需登录）。
 
-前端无需硬编码表格/表单，调用以下接口按 `kind` 取字段定义：
+前端无需硬编码表格/表单，调用以下接口按 `kind` 取字段定义（≤6.15）：
 
 | kind | 含义 |
 |------|------|
@@ -605,11 +609,12 @@ return Json(0, "ok", data);                      // ControllerBaseX.Json 助手
 | 5 | Search（搜索条件） |
 
 ```http
+# ≤6.15 旧版示例（6.17+ 改为 GET /api/{area}/{controller}/Meta）
 GET /api/School/Student/GetFields?kind=1
 GET /api/School/Student/GetPage        // 一次性返回 setting+list+addForm+editForm+detail+search
 ```
 
-- `GetFields` / `GetPage` 默认标注 `[AllowAnonymous]`，前端可在登录前拉取 schema；
+- （≤6.15）`GetFields` / `GetPage` 默认标注 `[AllowAnonymous]`，前端可在登录前拉取 schema（**6.17 的 `/Meta` 需登录**，无令牌返回 401）；
   **真实数据接口（Index/Detail/Insert/...）仍需登录与对应权限**。
 - 返回 `List<DataField>`，含 `Name`/`DisplayName`/`Type`/`Nullable`/`Length`/`DataSource` 等，
   前端配合 `@cube/field-mapping` 之类包映射为控件。
@@ -949,7 +954,9 @@ Cube 自带 OAuth 客户端工厂，接入新第三方登录源（企微/钉钉/
 
 ### 7.3 内置管理控制器清单与区域归属（实测，2026-09-23 —— 防「误判 API 缺失」）
 
-**核心结论**：魔方 WebApi 版**已内置大量实体管理控制器**，`/api/{区域}/{控制器}/GetPage|GetFields|Insert|Update|Delete` 直接可用，**无需自写 `EntityController<T>`**。但**控制器名 ≠ 表名，区域也不体现在名字里**——凭猜测拼前缀会误判成「该 API 缺失」（本会话实际踩过，浪费数轮）。
+**核心结论**：魔方 WebApi 版**已内置大量实体管理控制器**，标准实体 CRUD/元数据接口直接可用，**无需自写 `EntityController<T>`**。但**控制器名 ≠ 表名，区域也不体现在名字里**——凭猜测拼前缀会误判成「该 API 缺失」（本会话实际踩过，浪费数轮）。
+
+> ⚠️ **版本说明**：下表「权威路径」与探针基于 **≤6.15** 的 `GetPage`/`GetFields` 实测。**6.17+** 探针请把 `GetPage` 换成 `Meta`（写操作走 REST `/{id}`，导出 `/Export`，见 §14.3.1）；**「区域 + 控制器名」的归属结论不受版本影响**。
 
 | 能力 | 控制器 | 区域 | 权威路径 | 实测 |
 |---|---|---|---|---|
@@ -965,10 +972,10 @@ Cube 自带 OAuth 客户端工厂，接入新第三方登录源（企微/钉钉/
 1. **`GET /Cube/Apis` 返回的是「控制器/动作名」扁平字符串列表（实测 477 条），不含区域字段** → **不可据此推断路由前缀**。区域只能从 `NewLife.Cube.dll` 的 XML 文档全限定类型名读出（`T:NewLife.Cube.Areas.<区域>.Controllers.<X>Controller`）。
 2. **实体类名 ≠ 表名**：`AppController` 管理的实体类叫 `App`，**表名是 `OAuthApp`**；判据 = `GET /api/Cube/App/GetFields?kind=2` 返回的 25 个字段与 `OAuthApp` 表 25 列**逐列一致**（`Id/Name/DisplayName/Secret/Category/Enable/HomePage/Logo/White/Black/TokenExpire/Urls/RoleIds/Scopes/OAuths/Expired/Auths/LastAuth/CreateUserID/CreateTime/CreateIP/UpdateUserID/UpdateTime/UpdateIP/Remark`）。
 
-**权威排查配方（比逐个猜前缀快一个数量级）**：读 NuGet 包内 XML 文档（`~/.nuget/packages/newlife.cube/<ver>/lib/<tfm>/NewLife.Cube.xml`）取 `T:...Areas.<区域>.Controllers.<X>Controller` → 拆出「区域 + 控制器」→ 拼 `/api/<区域>/<控制器>/GetPage` 实测 200。
+**权威排查配方（比逐个猜前缀快一个数量级）**：读 NuGet 包内 XML 文档（`~/.nuget/packages/newlife.cube/<ver>/lib/<tfm>/NewLife.Cube.xml`）取 `T:...Areas.<区域>.Controllers.<X>Controller` → 拆出「区域 + 控制器」→ 拼 `/api/<区域>/<控制器>/Meta` 实测 200（≤6.15 用 `GetPage`）。
 > 反例（本会话）：只试了 `/api/Admin/App`、`/api/Sso/App`、`/api/App`、`/App` 全 404 便下结论「OAuthApp 管理 API 缺失」——真实路径是 `/api/Cube/App`，一直没试。
 
-**`kind` 参数实测复核**（与 §五表一致，无需改）：`1`=List 列表列、`2`=Detail 详情、`3`=AddForm 新增表单、`4`=EditForm 编辑表单、`5`=Search 搜索条件；`0` 无效（`code=-2`）。列表列**不含** `Secret`/`Urls` 等敏感大字段（`App` 的 `kind=1` 仅 14 列），**取全字段必须用 `kind=2`/`4`**。
+**`kind` 参数实测复核（≤6.15 的 `GetFields`；与 §五表一致，无需改）**：`1`=List 列表列、`2`=Detail 详情、`3`=AddForm 新增表单、`4`=EditForm 编辑表单、`5`=Search 搜索条件；`0` 无效（`code=-2`）。列表列**不含** `Secret`/`Urls` 等敏感大字段（`App` 的 `kind=1` 仅 14 列），**取全字段必须用 `kind=2`/`4`**。6.17 改用 `/Meta` 的 `list`/`form`/`search`/`detail` 组，语义对应。
 
 ### 7.4 `AppLog` 实体契约与「用户维度」统计的正解（实测，2026-09-23）
 
@@ -1493,8 +1500,8 @@ GET /api/School/Student/ExportFile?format=xml
 15. ★ **`POST /Auth/Refresh` 契约**：请求体**必须带 `userName`**（缺则 `FindByName(null)` → NRE 500）；响应 `data` 键为 `token/refreshToken/expireIn`（**`new { Token }` 经 camelCase 序列化成全小写 `token`**，不是 `accessToken`；登录响应反而是 snake_case `access_token`）——前端刷新逻辑必须三向兜底，否则「刷新 200 但被判失败 → 整页弹回登录页」。
 
 16. ★ **权限 / 菜单改动 10 分钟内不生效（用户权限缓存）**：Cube 对已登录用户缓存权限项（`RefreshUserPeriod`，默认 600 秒）。给角色新授权限/菜单后，同一登录态仍 403——验收授权要**重新登录或重启服务**；授权 SQL 本身可幂等重跑，别急着怀疑脚本没执行。排查口诀：先换登录态再判 403。
-17. **业务页下拉别直连系统管理控制器**：普通角色调 `/api/Admin/Department`（挂系统管理菜单）会 403（有的前端还会跳错页）。做法：后端加**隐藏菜单控制器**（`[Menu(0, false)]` + `ControllerBaseX` + Action 标 `[EntityAuthorize]`）返回下拉选项（登录即可读，不要求管理菜单权限），如 `/api/Platform/Department/Options`、`/api/Platform/Staff/Options?key=&staffId=&limit=`、`/api/Platform/DataItem/Options?categoryId=`、`/api/Platform/DataItem/Categories`；前端业务页只调这些 Options 接口。
-18. **站内通知的可用姿势**：不要直接调旧式 `NotificationSend/Send`（实测恒 403）。业务发送走 `NotificationService.Publish(...)`（注意同一 **BizId 有幂等窗口**——按事件唯一，重试别换 BizId 否则重复通知），或自建桥接 Controller 包一层。前端取通知 `GET /Notify/List` 需带 `retrieveTotalCount=true` 才回正常总数/分页；`/Notify/*` 属根族（不带 `/api`）。
+17. **业务页下拉别直连系统管理控制器**：普通角色调 `/api/Admin/Department`（挂系统管理菜单）会 403（有的前端还会跳错页）。做法：后端加**隐藏菜单只读控制器**（`[Menu(0, false)]` + `ControllerBaseX` + Action 标 `[EntityAuthorize]`；若想复用权限位就继承 `ReadOnlyEntityController`）只返回下拉选项（登录即可读，不要求管理菜单权限），路由命名统一用 `Options`，如 `/api/{你的区域}/Department/Options`、`/api/{你的区域}/Staff/Options?key=`；前端业务页只调这些 Options 接口，不碰系统管理控制器。
+18. **站内通知的可用姿势（Cube 6.17 实测）**：不要直接调旧式 `NotificationSend/Send`（实测恒 403，前端站内通知发送接口不要指望它）。业务发送走 `NotificationService.Publish(...)`（注意同一 **BizId 有幂等窗口**——按事件唯一，重试别换 BizId 否则重复通知），或自建桥接 Action 包一层。前端取通知 `GET /Notify/List` 需带 `retrieveTotalCount=true` 才回正常总数/分页；`/Notify/*` 属根族（不带 `/api`）。
 
 > 更多索引：路由前缀/区域缺失（新 Area 须标 `[XxxArea]`）、Swagger 双重 `IsDevelopment()`、实体列名撞 SQL 保留字（Order/Group/User…）、启动并发写锁致 Menu.Permission 回填失败、`FindAll` order 用真实数据库列名、字段默认值勿用 SQLite 非法 `DefaultValue`、swagger/`GetFields` 匿名访问边界 → **`references/troubleshooting.md`**。
 >
@@ -1548,9 +1555,9 @@ GET /api/School/Student/ExportFile?format=xml
 
 | 操作 | ≤6.15（旧） | 6.17 实测 |
 |---|---|---|
-| 元数据 | `GetFields?kind=n` / `GetPage` | **`GET /api/{area}/{ctrl}/Meta`**（**需登录**，无令牌 401）。`data` 键：`entity, setting, list, form, search, detail`；**无 `add` 键**（实测 Contract：list 81 / form 83 / search 6 / detail 83），新增与编辑共用 `form`。字段键为 camelCase（`name`/`displayName`/`typeName`/`primaryKey`/`required`），`name` 值是 PascalCase 原名（如 `ContractID`）；`setting` 含 `enableAdd`/`isReadOnly`/`enableSelect`/`requiredPermissions` 等 |
+| 元数据 | `GetFields?kind=n` / `GetPage` | **`GET /api/{area}/{ctrl}/Meta`**（**需登录**，无令牌 401）。`data` 键：`entity, setting, list, form, search, detail`；**无 `add` 键**（新增与编辑共用 `form`，`addForm` 缺失时回退 `form`）。字段键为 camelCase（`name`/`displayName`/`typeName`/`primaryKey`/`required`），`name` 值是 PascalCase 原名（如主键 `XxxID`）；`setting` 含 `enableAdd`/`isReadOnly`/`enableSelect`/`requiredPermissions` 等 |
 | 详情 | `GET .../Detail?id=` | **`GET /api/{area}/{ctrl}/{id}`** → `data` 为实体对象 |
-| 新增 | `POST /api/{area}/{ctrl}` | 同左；区别是响应 `data` 为**新建后的完整实体**（含自动生成主键，如 `contractID`） |
+| 新增 | `POST /api/{area}/{ctrl}` | 同左；区别是响应 `data` 为**新建后的完整实体**（含自动生成主键，如 `xxxID`） |
 | 修改 | `PUT /api/{area}/{ctrl}`（body 带 `id`） | **`PUT /api/{area}/{ctrl}/{id}`**（body 仍带 `id` 与主键字段）；整实体绑定规则不变（§十二 4） |
 | 删除 | `DELETE ...?id=` | **`DELETE /api/{area}/{ctrl}/{id}`** |
 | 导出 | `.../ExportFile?format=csv` | **`GET .../Export?format=csv`**（实测返回 CSV 文本） |
@@ -1585,8 +1592,8 @@ Vite 代理 target `127.0.0.1` 勿 localhost / npm registry 换镜像 / manualCh
 |---|---|---|
 | `no such table: Parameter/UserOnline`，Data 目录无 db 文件 | 连接串写成 `DataSource=`（无空格），或用了反斜杠 / 当成相对 CWD | 写 **`Data Source=Data/Membership.db;Provider=sqlite`**（有空格、正斜杠）；再加 `Journal Mode=Wal;Busy Timeout=30000`。相对路径基准是 `AppContext.BaseDirectory`（输出目录下的 `Data/`） |
 | 业务库（自建 ConnName）一张表都没有 | `UseCube` 内部 `InitAll` 只扫**已加载**程序集，业务实体 dll 未 JIT 加载 | `Program.cs` 中 `AddControllers()` 后加一行 `_ = typeof(你的实体).Assembly;` 触发加载 |
-| 实体控制器 404 | 路由是 Cube 自带的 **`api/{area}/{controller}/{action}`**，漏了 `api` 前缀；也**不要**手写 `MapControllerRoute` | 用 `/api/{Area}/{Ctrl}/GetPage`；诊断可临时加 `/_routes` 端点打印 `EndpointDataSource` |
-| `DELETE` 报 `The id field is required` / `GET /Delete?id=` 404 | 删除走 `DELETE /api/{area}/{ctrl}?id={id}`（query，非 body、非路由段） | 按此调用；`DeleteSelect` 同理 |
+| 实体控制器 404 | 路由是 Cube 自带的 **`api/{area}/{controller}/{action}`**，漏了 `api` 前缀；也**不要**手写 `MapControllerRoute` | 用 `/api/{Area}/{Ctrl}/Meta`（≤6.15 为 `/GetPage`）；诊断可临时加 `/_routes` 端点打印 `EndpointDataSource` |
+| `DELETE` 报 `The id field is required` / `GET /Delete?id=` 404 | **≤6.15**：删除走 `DELETE /api/{area}/{ctrl}?id={id}`（query，非 body、非路由段）；**6.17+**：改为 `DELETE /api/{area}/{ctrl}/{id}` | 按当前框架版本调用；`DeleteSelect` 同理 |
 | 编译 MSB3021/3026/3027（dll 被锁） | 上次 `dotnet run` 的进程未退出 | 编译前先 `Stop-Process -Name <项目名>`（PowerShell），再 build |
 | Swagger 里看不到实体控制器 | ApiExplorer 未收录（不影响调用） | 用 `/Cube/Apis` 拿全量 API 清单，或按 §14.7 直接 curl |
 | 菜单页硬刷新得到 404 JSON 或实体 JSON（不是页面） | 根命名空间区域路由与前端菜单页路径**同名**，Kestrel 缺 SPA 回退（dev 有 `spaAwareBypass`，prod 没有） | 加 **SPA 导航分流中间件**（§2.1 / `references/spa-hosting.md`） |
@@ -1629,7 +1636,7 @@ Vite 代理 target `127.0.0.1` 勿 localhost / npm registry 换镜像 / manualCh
 - [ ] 自定义权限位驱动的业务按钮，前端已按菜单节点 `permissions` 字典的 16/32 位显隐（§6.8，前端配方见 tdesign §4.10.1）
 - [ ] **同一控制器内权限位无重复**（重复会使整个控制器的权限项注册失败，运行时报「找不到菜单」/权限名为空；用 grep 逐位核对，重启后在 `Menu.Permission` 验证）
 - [ ] 控制器已通过 `[Menu]` 声明可见性 `Mode`（`Admin`/`Tenant`/组合），避免租户/后台越权可见
-- [ ] 前端调用 `GetFields`/`GetPage` 驱动动态界面，未硬编码字段
+- [ ] 前端按当前 Cube 版本调用元数据接口（≤6.15 `GetFields`/`GetPage`，6.17+ `/Meta`）驱动动态界面，未硬编码字段
 - [ ] 生产环境 `CubeSetting.JwtSecret` 为强密钥；`CorsOrigins` 已限制
 - [ ] 多租户场景已正确配置 `DataPermission` 表达式与 `EnableTenant`
 - [ ] 需要行级数据范围时，实体已实现 `IDataScope`/`IUserScope`/`IDepartmentScope` 并注册 `DataScopeInterceptor`（或在 `Search` 中 `ApplyScope`），角色 `DataScope` 已按“本人/本部门/本部门及下级/自定义/全部”配置，并注意多角色取最宽范围
